@@ -1,0 +1,22 @@
+# Arduino
+*.o
+*.elf
+*.hex
+*.bin
+
+# Arduino IDE
+arduino-cli.yaml
+
+# VS Code
+.vscode/
+
+# PlatformIO
+.pio/
+
+# Secrets
+secrets.h
+.env
+
+# OS files
+.DS_Store
+Thumbs.db
