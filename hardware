@@ -1,0 +1,108 @@
+#define BLYNK_PRINT Serial
+
+#define BLYNK_TEMPLATE_ID "TMPL3kBLUQi_0"
+#define BLYNK_TEMPLATE_NAME "boots"
+#define BLYNK_AUTH_TOKEN "GIqwxFuP1_HyKkhYPiqlEVdpru3Y896_"
+
+#include <ESP8266WiFi.h>
+#include <BlynkSimpleEsp8266.h>
+#include <ESP8266WebServer.h>
+
+BlynkTimer timer;
+ESP8266WebServer server(80);
+
+char ssid[] = "MONISHA";
+char pass[] = "moni@123";
+
+int SENSOR_1 = D2;
+int SENSOR_1_VALUE = 1;
+int SENSOR_2 = D3;
+int SENSOR_2_VALUE = 1;
+int RELAY_1 = D6;
+int RELAY_2 = D7;
+
+bool alert1_sent = false;
+bool alert2_sent = false;
+
+void handleData() {
+  server.sendHeader("Access-Control-Allow-Origin", "*");
+  String json = "{\"sensor1\":" + String(SENSOR_1_VALUE) + ",\"sensor2\":" + String(SENSOR_2_VALUE) + "}";
+  server.send(200, "application/json", json);
+}
+
+void SENSOR_SET()
+{
+  SENSOR_1_VALUE = digitalRead(SENSOR_1);
+  SENSOR_2_VALUE = digitalRead(SENSOR_2);
+  Serial.print("SENSOR_1: "); Serial.print(SENSOR_1_VALUE);
+  Serial.print(" | SENSOR_2: "); Serial.println(SENSOR_2_VALUE);
+}
+
+void LOOPIE()
+{
+  SENSOR_SET();
+
+  if (SENSOR_1_VALUE == 0 && SENSOR_2_VALUE == 1)
+  {
+    if (!alert1_sent) {
+      Blynk.logEvent("alert_inspection_needed", "alert_inspection_needed_puncture");
+      Serial.println(">>> Puncture alert sent to Blynk!");
+      for (int i = 0; i < 3; i++) {
+        digitalWrite(RELAY_1, LOW); digitalWrite(RELAY_2, LOW);
+        delay(500);
+        digitalWrite(RELAY_1, HIGH); digitalWrite(RELAY_2, HIGH);
+        delay(500);
+      }
+      alert1_sent = true;
+    }
+  } else if (SENSOR_1_VALUE == 1) {
+    alert1_sent = false;
+  }
+
+  if (SENSOR_2_VALUE == 0)
+  {
+    if (!alert2_sent) {
+      Blynk.logEvent("alert_inspection_needed", "alert_inspection_needed_moisture");
+      Serial.println(">>> Deep Puncture alert sent to Blynk!");
+      digitalWrite(RELAY_1, LOW); digitalWrite(RELAY_2, LOW);
+      delay(7000);
+      digitalWrite(RELAY_1, HIGH); digitalWrite(RELAY_2, HIGH);
+      alert2_sent = true;
+    }
+  } else if (SENSOR_2_VALUE == 1) {
+    alert2_sent = false;
+  }
+
+  if (SENSOR_1_VALUE == 1 && SENSOR_2_VALUE == 1) {
+    digitalWrite(RELAY_1, HIGH);
+    digitalWrite(RELAY_2, HIGH);
+  }
+}
+
+void setup()
+{
+  Serial.begin(9600);
+  pinMode(SENSOR_1, INPUT_PULLUP);
+  pinMode(SENSOR_2, INPUT_PULLUP);
+  pinMode(RELAY_1, OUTPUT);
+  pinMode(RELAY_2, OUTPUT);
+  digitalWrite(RELAY_1, HIGH);
+  digitalWrite(RELAY_2, HIGH);
+
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+  Serial.print("CONNECTED! IP ADDRESS: ");
+  Serial.println(WiFi.localIP());
+
+  server.on("/data", handleData);
+  server.begin();
+
+  timer.setInterval(300L, LOOPIE);
+}
+
+void loop()
+{
+  Blynk.run();
+  timer.run();
+  server.handleClient();
+}
