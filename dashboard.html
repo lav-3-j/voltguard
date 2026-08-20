@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Volt Guard Dashboard</title>
+<!--
+DATA CONTRACT
+=============
+GET http://<esp8266-ip>/data (polled every 1000ms)
+Response: { "sensor1": 0 or 1, "sensor2": 0 or 1 }
+sensor1 = puncture / conductive-layer circuit (0 = triggered)
+sensor2 = moisture sensor (0 = triggered)
+CORS: ESP8266 response needs Access-Control-Allow-Origin: *
+-->
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+:root{
+--bg:#0b0f17; --panel:#131722; --panel-alt:#171c28;
+--border:#232838; --border-soft:#1a1f2c;
+--text:#e6e8ec; --text-dim:#9aa1b0; --text-faint:#5c6577;
+--green:#22c55e; --green-dim:rgba(34,197,94,0.12);
+--red:#ef4444; --red-dim:rgba(239,68,68,0.12);
+--amber:#f59e0b; --amber-dim:rgba(245,158,11,0.12);
+--blue:#3b82f6; --blue-dim:rgba(59,130,246,0.12);
+--font:'Inter',system-ui,sans-serif;
+}
+*{ box-sizing:border-box; }
+html,body{ margin:0; background:var(--bg); color:var(--text); font-family:var(--font); }
+button,input{ font-family:var(--font); }
+button:focus-visible, input:focus-visible{ outline:2px solid var(--green); outline-offset:2px; }
+svg.icon{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.app{ display:flex; min-height:100vh; }
+/* ---------- SIDEBAR ---------- */
+.sidebar{
+width:220px; flex-shrink:0; background:var(--bg); border-right:1px solid var(--border);
+display:flex; flex-direction:column; padding:20px 0;
+}
+.brand{ padding:0 20px 20px; border-bottom:1px solid var(--border); margin-bottom:14px; }
+.brand-mark{
+width:52px; height:52px; border:1.5px solid var(--green); border-radius:12px;
+display:flex; align-items:center; justify-content:center; margin-bottom:10px;
+}
+.brand-mark span{ color:var(--green); font-weight:800; font-size:16px; }
+.brand-name{ font-size:15px; font-weight:800; color:var(--green); letter-spacing:.02em; }
+.brand-sub{ font-size:9.5px; color:var(--text-faint); letter-spacing:.12em; margin-top:2px; }
+nav{ display:flex; flex-direction:column; gap:2px; padding:0 12px; flex:1; }
+.nav-item{
+display:flex; align-items:center; gap:10px; background:none; border:none; color:var(--text-dim);
+padding:10px 12px; border-radius:8px; cursor:pointer; font-size:13px; text-align:left; width:100%;
+}
+.nav-item:hover{ background:var(--panel-alt); color:var(--text); }
+.nav-item.active{ background:var(--green-dim); color:var(--green); }
+.sidebar-foot{
+margin:14px 12px 0; padding:12px; border:1px solid var(--border); border-radius:8px;
+display:flex; gap:9px; align-items:center; background:var(--panel);
+}
+.conn-dot{ width:8px; height:8px; border-radius:50%; background:var(--text-faint); flex-shrink:0; }
+.conn-dot.live{ background:var(--green); box-shadow:0 0 6px var(--green); }
+.conn-dot.lost{ background:var(--red); }
+.conn-label{ font-size:10.5px; font-weight:700; letter-spacing:.05em; }
+.conn-sub{ font-size:9.5px; color:var(--text-faint); margin-top:2px; }
+/* ---------- MAIN ---------- */
+.main{ flex:1; padding:24px 28px; min-width:0; }
+.topbar{ display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px; margin-bottom:20px; }
+.page-title{ font-size:22px; font-weight:800; }
+.page-title span{ color:var(--green); }
+.page-sub{ font-size:12px; color:var(--text-dim); margin-top:4px; }
+.topbar-right{ display:flex; align-items:center; gap:22px; }
+.stat{ text-align:right; }
+.stat-label{ font-size:9px; letter-spacing:.12em; color:var(--text-faint); text-transform:uppercase; display:flex; gap:6px; align-items:center; justify-content:flex-end; }
+.stat-value{ font-size:13px; font-weight:700; margin-top:3px; }
+.icon-btn{ background:var(--panel); border:1px solid var(--border); color:var(--text-dim); width:34px; height:34px; border-radius:8px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.icon-btn:hover{ color:var(--text); border-color:var(--green); }
+.page{ display:none; }
+.page.active{ display:block; }
+/* ---------- ALERT BANNER ---------- */
+.alert-banner{
+border:1px solid var(--red); background:linear-gradient(90deg, rgba(239,68,68,0.14), rgba(239,68,68,0.04));
+border-radius:10px; padding:18px 20px; display:flex; justify-content:space-between; align-items:center;
+gap:16px; margin-bottom:18px; flex-wrap:wrap;
+}
+.alert-banner.ok{ border-color:var(--green); background:linear-gradient(90deg, rgba(34,197,94,0.14), rgba(34,197,94,0.04)); }
+.alert-left{ display:flex; gap:14px; align-items:flex-start; }
+.alert-icon{ color:var(--red); flex-shrink:0; margin-top:2px; }
+.alert-banner.ok .alert-icon{ color:var(--green); }
+.alert-title{ font-size:16px; font-weight:800; }
+.alert-desc{ font-size:12.5px; color:var(--text-dim); margin-top:4px; line-height:1.5; }
+.alert-right{ text-align:right; border-left:1px solid var(--border); padding-left:16px; }
+.alert-right .stat-label{ justify-content:flex-end; }
+.sev-badge{ font-size:15px; font-weight:800; color:var(--red); }
+.alert-banner.ok .sev-badge{ color:var(--green); }
+/* ---------- CARDS ---------- */
+.cards-row{ display:grid; grid-template-columns:repeat(2,1fr); gap:14px; margin-bottom:14px; }
+@media (max-width:900px){ .cards-row{ grid-template-columns:1fr; } }
+.status-card{
+background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; position:relative;
+}
+.card-head{ display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; letter-spacing:.05em; color:var(--text-dim); margin-bottom:14px; text-transform:uppercase; }
+.sev-dot{ width:8px; height:8px; border-radius:50%; }
+.card-icon-row{ display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+.card-icon-circle{ width:48px; height:48px; border-radius:50%; border:2px solid var(--border); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.card-icon-circle.red{ border-color:var(--red); color:var(--red); background:var(--red-dim); }
+.card-icon-circle.blue{ border-color:var(--blue); color:var(--blue); background:var(--blue-dim); }
+.card-icon-circle.grey{ border-color:var(--border); color:var(--text-faint); }
+.card-state{ font-size:19px; font-weight:800; }
+.card-state.red{ color:var(--red); }
+.card-state.dim{ color:var(--text-faint); }
+.card-sev{ font-size:11.5px; color:var(--text-dim); margin-top:3px; }
+.card-sev b{ color:var(--text); }
+.kv-row{ display:flex; justify-content:space-between; font-size:11.5px; padding:6px 0; border-top:1px solid var(--border-soft); }
+.kv-row .k{ color:var(--text-faint); }
+.kv-row .v{ color:var(--text); font-weight:600; text-align:right; }
+.cards-row-2{ display:grid; grid-template-columns:1fr 1.3fr 1fr; gap:14px; margin-bottom:14px; }
+@media (max-width:1100px){ .cards-row-2{ grid-template-columns:1fr; } }
+.panel-card{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; }
+.panel-title{ font-size:11px; font-weight:700; letter-spacing:.05em; color:var(--text-dim); text-transform:uppercase; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; }
+.boot-icon-wrap{ display:flex; justify-content:center; margin-bottom:12px; }
+.boot-icon-wrap svg{ width:70px; height:auto; color:var(--text-dim); }
+.chip-row{ display:flex; gap:6px; margin-top:12px; }
+.chip{ background:var(--panel-alt); border:1px solid var(--border); color:var(--text-dim); font-size:10.5px; padding:5px 10px; border-radius:6px; cursor:pointer; }
+.chip.active{ border-color:var(--green); color:var(--green); background:var(--green-dim); }
+.chart-note{ font-size:9.5px; color:var(--text-faint); margin-top:8px; }
+.legend{ display:flex; gap:14px; font-size:10px; color:var(--text-dim); margin-top:8px; flex-wrap:wrap; }
+.legend span{ display:flex; align-items:center; gap:5px; }
+.dot{ width:8px; height:8px; border-radius:50%; }
+.alert-item{ display:flex; gap:10px; padding:10px 0; border-top:1px solid var(--border-soft); align-items:flex-start; }
+.alert-item:first-child{ border-top:none; }
+.alert-item svg{ flex-shrink:0; margin-top:2px; }
+.alert-item .t{ font-size:12px; font-weight:600; }
+.alert-item .ts{ font-size:10px; color:var(--text-faint); margin-top:2px; }
+.view-all-btn{ width:100%; margin-top:10px; background:none; border:1px solid var(--green); color:var(--green); padding:9px; border-radius:8px; font-size:11.5px; font-weight:700; letter-spacing:.05em; cursor:pointer; }
+.view-all-btn:hover{ background:var(--green-dim); }
+.dash-foot{ text-align:center; font-size:10.5px; color:var(--text-faint); padding-top:14px; }
+/* ---------- LIVE DATA PAGE ---------- */
+.raw-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px; }
+@media (max-width:700px){ .raw-grid{ grid-template-columns:1fr; } }
+.raw-tile{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:18px; text-align:center; }
+.raw-tile .label{ font-size:10.5px; color:var(--text-faint); letter-spacing:.1em; text-transform:uppercase; }
+.raw-tile .val{ font-size:38px; font-weight:800; margin-top:8px; }
+.json-box{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; font-family:monospace; font-size:12px; color:var(--text-dim); white-space:pre; overflow-x:auto; }
+/* ---------- LISTS (alerts/history) ---------- */
+.filter-row{ display:flex; gap:8px; margin-bottom:14px; }
+.list-card{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px 16px; }
+.empty-note{ color:var(--text-faint); font-size:12px; text-align:center; padding:24px 0; }
+.session-note{ font-size:11px; color:var(--text-faint); background:var(--panel-alt); border:1px dashed var(--border); border-radius:8px; padding:10px 14px; margin-bottom:14px; }
+/* ---------- BOOT INFO ---------- */
+.info-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+@media (max-width:800px){ .info-grid{ grid-template-columns:1fr; } }
+.info-block{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:18px; }
+.info-block h3{ font-size:13px; margin:0 0 10px; color:var(--text); }
+.info-block p{ font-size:12px; color:var(--text-dim); line-height:1.6; margin:0 0 8px; }
+/* ---------- SETTINGS ---------- */
+.settings-card{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:20px; max-width:480px; margin-bottom:14px; }
+.settings-card h3{ font-size:13px; margin:0 0 14px; }
+.field-label{ font-size:11px; color:var(--text-dim); margin-bottom:6px; display:block; }
+.settings-card input{ width:100%; background:var(--panel-alt); border:1px solid var(--border); color:var(--text); padding:9px 10px; border-radius:6px; font-size:12.5px; margin-bottom:14px; }
+.btn{ background:var(--green-dim); border:1px solid var(--green); color:var(--green); padding:9px 16px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; }
+.mode-row{ display:flex; gap:8px; }
+.mode-btn{ flex:1; background:var(--panel-alt); border:1px solid var(--border); color:var(--text-dim); padding:9px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:600; }
+.mode-btn.active{ border-color:var(--green); color:var(--green); background:var(--green-dim); }
+.status-pill{ display:inline-block; font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:20px; margin-left:8px; }
+.status-pill.ok{ color:var(--green); background:var(--green-dim); border:1px solid var(--green); }
+.status-pill.err{ color:var(--red); background:var(--red-dim); border:1px solid var(--red); }
+</style>
+</head>
+<body>
+<div class="app">
+<!-- SIDEBAR -->
+<aside class="sidebar">
+<div class="brand">
+<div class="brand-mark"><span>VG</span></div>
+<div class="brand-name">VOLT GUARD</div>
+<div class="brand-sub">STEP SAFE WITH VOLT GUARD</div>
+</div>
+<nav id="navList">
+<button class="nav-item active" data-page="dashboard">
+<svg class="icon" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Dashboard
+</button>
+<button class="nav-item" data-page="live">
+<svg class="icon" viewBox="0 0 24 24"><polyline points="3,12 8,12 10,18 14,6 16,12 21,12"/></svg>Live Data
+</button>
+<button class="nav-item" data-page="alerts">
+<svg class="icon" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 0-5 5v3l-2 4h14l-2-4V8a5 5 0 0 0-5-5z"/><path d="M9 18a3 3 0 0 0 6 0"/></svg>Alerts
+</button>
+<button class="nav-item" data-page="history">
+<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="12" x2="15" y2="14"/></svg>History
+</button>
+<button class="nav-item" data-page="bootinfo">
+<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="10" x2="12" y2="16"/><circle cx="12" cy="7.3" r="0.6" fill="currentColor" stroke="none"/></svg>Boot Info
+</button>
+<button class="nav-item" data-page="settings">
+<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings
+</button>
+</nav>
+<div class="sidebar-foot">
+<div class="conn-dot lost" id="sbDot"></div>
+<div>
+<div class="conn-label" id="sbLabel">DISCONNECTED</div>
+<div class="conn-sub">ESP8266 · IP: <span id="sbIp">—</span></div>
+</div>
+</div>
+</aside>
+<!-- MAIN -->
+<main class="main">
+<header class="topbar">
+<div>
+<div class="page-title" id="pageTitle">VOLT GUARD <span>DASHBOARD</span></div>
+<div class="page-sub" id="pageSub">Step safe with Volt Guard — real-time PPE integrity monitoring</div>
+</div>
+<div class="topbar-right">
+<div class="stat">
+<div class="stat-label">LAST UPDATE</div>
+<div class="stat-value" id="lastUpdate">—</div>
+</div>
+<button class="icon-btn" id="refreshBtn" title="Refresh now">
+<svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+</button>
+</div>
+</header>
+<!-- DASHBOARD PAGE -->
+<section class="page active" id="page-dashboard">
+<div class="alert-banner ok" id="alertBanner">
+<div class="alert-left">
+<svg class="icon alert-icon" viewBox="0 0 24 24" width="28" height="28"><path d="M12 2l9 4v6c0 5-3.5 9-9 10-5.5-1-9-5-9-10V6l9-4z"/><path d="M9 12l2 2 4-4"/></svg>
+<div>
+<div class="alert-title" id="alertTitle">WAITING FOR HARDWARE</div>
+<div class="alert-desc" id="alertDesc">Not connected yet — set your ESP8266 IP in Settings and hit Connect.</div>
+</div>
+</div>
+<div class="alert-right">
+<div class="stat-label">SEVERITY</div>
+<div class="sev-badge" id="sevBadge">—</div>
+<div class="stat-label" style="margin-top:8px">ID: SOLE-01</div>
+</div>
+</div>
+<div class="cards-row">
+<div class="status-card" id="card-puncture">
+<div class="card-head">PUNCTURE / STRUCTURAL BREACH <span class="sev-dot" id="dot-p" style="background:var(--text-faint)"></span></div>
+<div class="card-icon-row">
+<div class="card-icon-circle grey" id="icon-p"><svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="3" x2="12" y2="14"/><path d="M9 14h6l-3 7z"/></svg></div>
+<div>
+<div class="card-state dim" id="state-p">—</div>
+<div class="card-sev">Severity: <b id="sevtext-p">—</b></div>
+</div>
+</div>
+<div class="kv-row"><div class="k">Status</div><div class="v" id="status-p">—</div></div>
+<div class="kv-row"><div class="k">Detail</div><div class="v" id="detail-p">No data yet</div></div>
+<div class="kv-row"><div class="k">Time</div><div class="v" id="time-p">—</div></div>
+</div>
+<div class="status-card" id="card-moisture">
+<div class="card-head">MOISTURE INGRESS <span class="sev-dot" id="dot-m" style="background:var(--text-faint)"></span></div>
+<div class="card-icon-row">
+<div class="card-icon-circle grey" id="icon-m"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg></div>
+<div>
+<div class="card-state dim" id="state-m">—</div>
+<div class="card-sev">Severity: <b id="sevtext-m">—</b></div>
+</div>
+</div>
+<div class="kv-row"><div class="k">Status</div><div class="v" id="status-m">—</div></div>
+<div class="kv-row"><div class="k">Time</div><div class="v" id="time-m">—</div></div>
+</div>
+</div>
+<div class="cards-row-2">
+<div class="panel-card">
+<div class="panel-title">BOOT OVERVIEW</div>
+<div class="boot-icon-wrap">
+<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="3">
+<path d="M30 10h20v30l15 12c8 6 12 14 12 22v6H20v-6c0-16 0-42 0-52z"/>
+</svg>
+</div>
+<div class="kv-row"><div class="k">Boot ID</div><div class="v">SOLE-01</div></div>
+<div class="kv-row"><div class="k">Uptime</div><div class="v" id="uptime">0m</div></div>
+<div class="kv-row"><div class="k">Firmware</div><div class="v">dashboard v0.2 (live)</div></div>
+</div>
+<div class="panel-card">
+<div class="panel-title">EVENT TIMELINE (THIS SESSION)</div>
+<svg id="chartSvg" viewBox="0 0 400 140" style="width:100%;height:auto;">
+<line x1="0" y1="35" x2="400" y2="35" stroke="var(--border)" stroke-width="1"/>
+<line x1="0" y1="105" x2="400" y2="105" stroke="var(--border)" stroke-width="1"/>
+<polyline id="chartPuncture" fill="none" stroke="var(--red)" stroke-width="2" points=""/>
+<polyline id="chartMoisture" fill="none" stroke="var(--blue)" stroke-width="2" points=""/>
+</svg>
+<div class="legend">
+<span><span class="dot" style="background:var(--red)"></span>Puncture</span>
+<span><span class="dot" style="background:var(--blue)"></span>Moisture</span>
+</div>
+<div class="chip-row">
+<button class="chip active" data-win="60">5M</button>
+<button class="chip" data-win="180">15M</button>
+<button class="chip" data-win="99999">ALL</button>
+</div>
+<div class="chart-note">Session data only — resets on reload.</div>
+</div>
+<div class="panel-card">
+<div class="panel-title">RECENT ALERTS</div>
+<div id="recentAlertsList"><div class="empty-note">No events yet this session</div></div>
+<button class="view-all-btn" data-goto="alerts">VIEW ALL ALERTS</button>
+</div>
+</div>
+<div class="dash-foot">Volt Guard &nbsp;·&nbsp; Step safe with Volt Guard &nbsp;|&nbsp; Built with ESP8266</div>
+</section>
+<!-- LIVE DATA PAGE -->
+<section class="page" id="page-live">
+<div class="raw-grid">
+<div class="raw-tile"><div class="label">Sensor 1 · Puncture Circuit</div><div class="val" id="raw-s1">—</div></div>
+<div class="raw-tile"><div class="label">Sensor 2 · Moisture</div><div class="val" id="raw-s2">—</div></div>
+</div>
+<div class="panel-card" style="margin-bottom:14px">
+<div class="panel-title">RAW RESPONSE</div>
+<div class="json-box" id="rawJson">// waiting for connection…</div>
+</div>
+<div class="session-note">1 = nominal, 0 = triggered (INPUT_PULLUP logic). Polling every 1000ms from <span id="liveIp">no IP set</span>.</div>
+</section>
+<!-- ALERTS PAGE -->
+<section class="page" id="page-alerts">
+<div class="filter-row">
+<button class="chip active" data-filter="all">All</button>
+<button class="chip" data-filter="puncture">Puncture</button>
+<button class="chip" data-filter="moisture">Moisture</button>
+</div>
+<div class="list-card" id="alertsFullList"><div class="empty-note">No alerts logged yet this session</div></div>
+</section>
+<!-- HISTORY PAGE -->
+<section class="page" id="page-history">
+<div class="session-note">History shown is for the current browser session only — resets on page reload.</div>
+<div class="list-card" id="historyFullList"><div class="empty-note">No history yet this session</div></div>
+</section>
+<!-- BOOT INFO PAGE -->
+<section class="page" id="page-bootinfo">
+<div class="info-grid">
+<div class="info-block">
+<h3>Sensing Architecture</h3>
+<p>Boot sole is built as a 3-layer sandwich: non-conductive top layer, a conductive middle sheet, non-conductive bottom layer. Anything conductive (like a nail) that pushes through the top layer and touches the middle sheet disrupts current flow — that disruption is the puncture trigger.</p>
+</div>
+<div class="info-block">
+<h3>Sensors — Built</h3>
+<p>• Puncture / conductive-layer circuit (digital, INPUT_PULLUP)</p>
+<p>• Moisture sensor (digital)</p>
+</div>
+<div class="info-block">
+<h3>Device</h3>
+<div class="kv-row"><div class="k">Boot ID</div><div class="v">SOLE-01</div></div>
+<div class="kv-row"><div class="k">Board</div><div class="v">ESP8266</div></div>
+<div class="kv-row"><div class="k">Cloud alerting</div><div class="v">Blynk</div></div>
+<div class="kv-row"><div class="k">Dashboard</div><div class="v">v0.2 (live-first build)</div></div>
+</div>
+</div>
+</section>
+<!-- SETTINGS PAGE -->
+<section class="page" id="page-settings">
+<div class="settings-card">
+<h3>Connection <span class="status-pill" id="connPill" style="display:none"></span></h3>
+<label class="field-label">ESP8266 IP address</label>
+<input type="text" id="ipInput" placeholder="172.26.247.118" value="172.26.247.118">
+<button class="btn" id="connectBtn">Connect</button>
+<div class="chart-note" id="connError" style="margin-top:10px;color:var(--red)"></div>
+</div>
+<div class="settings-card">
+<h3>Data Source</h3>
+<div class="mode-row">
+<button class="mode-btn active" id="btnLive">LIVE</button>
+<button class="mode-btn" id="btnDemo">DEMO</button>
+</div>
+<div class="chart-note" style="margin-top:10px">LIVE polls your ESP8266 every second. DEMO plays a scripted fault sequence for testing the UI only — switch back to LIVE for real readings.</div>
+</div>
+<div class="settings-card">
+<h3>About</h3>
+<p style="font-size:12px;color:var(--text-dim);line-height:1.6;margin:0">Poll interval fixed at 1000ms. No calibration step needed — sensors are digital trip switches, not analog readings.</p>
+</div>
+</section>
+</main>
+</div>
+<script>
+const CONFIG = { POLL_MS: 1000, DEFAULT_IP: '192.168.4.1' };
+const state = {
+ip: CONFIG.DEFAULT_IP, mode:'live', pollTimer:null, lastPacketAt:null,
+sensor1:null, sensor2:null,
+history:[], events:[], sessionStart:Date.now(), chartWindow:60,
+};
+const PAGE_META = {
+dashboard:{ title:'VOLT GUARD <span>DASHBOARD</span>', sub:'Step safe with Volt Guard — real-time PPE integrity monitoring' },
+live:{ title:'LIVE <span>DATA</span>', sub:'Raw sensor feed' },
+alerts:{ title:'ALERTS', sub:'Full alert log' },
+history:{ title:'HISTORY', sub:'Session event history' },
+bootinfo:{ title:'BOOT <span>INFO</span>', sub:'Device and sensing architecture' },
+settings:{ title:'SETTINGS', sub:'Connection and mode' },
+};
+function gotoPage(name){
+document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+document.getElementById('page-'+name).classList.add('active');
+document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.page===name));
+document.getElementById('pageTitle').innerHTML = PAGE_META[name].title;
+document.getElementById('pageSub').textContent = PAGE_META[name].sub;
+}
+document.querySelectorAll('.nav-item').forEach(btn => {
+btn.addEventListener('click', () => gotoPage(btn.dataset.page));
+});
+document.querySelectorAll('[data-goto]').forEach(btn => {
+btn.addEventListener('click', () => gotoPage(btn.dataset.goto));
+});
+function setLink(mode){
+const dot = document.getElementById('sbDot');
+const label = document.getElementById('sbLabel');
+dot.className = 'conn-dot ' + (mode==='live' ? 'live' : mode==='lost' ? 'lost' : '');
+label.textContent = mode==='live' ? 'CONNECTED' : mode==='syncing' ? 'CONNECTING' : mode==='demo' ? 'DEMO MODE' : 'DISCONNECTED';
+document.getElementById('sbIp').textContent = state.mode==='demo' ? 'demo (no hardware)' : (state.ip || '—');
+document.getElementById('liveIp').textContent = state.mode==='demo' ? 'demo mode' : (state.ip || 'no IP set');
+const pill = document.getElementById('connPill');
+if (state.mode === 'live') {
+pill.style.display = 'inline-block';
+pill.textContent = mode==='live' ? 'ONLINE' : mode==='syncing' ? 'CONNECTING…' : 'OFFLINE';
+pill.className = 'status-pill ' + (mode==='live' ? 'ok' : 'err');
+} else {
+pill.style.display = 'none';
+}
+}
+function pushEvent(type, triggered){
+if (!triggered) return;
+const last = state.events[0];
+if (last && last.type===type && (Date.now()-last.t) < 2000) return;
+state.events.unshift({ t:Date.now(), type });
+state.events = state.events.slice(0, 100);
+}
+function render(){
+if (state.sensor1 === null || state.sensor2 === null){
+document.getElementById('alertTitle').textContent = 'WAITING FOR HARDWARE';
+document.getElementById('alertDesc').textContent = state.mode==='live' ? 'No readings received yet from ' + (state.ip||'device') + '. Check the connection in Settings.' : 'Waiting for first demo tick…';
+document.getElementById('sevBadge').textContent = '—';
+return;
+}
+const p = state.sensor1===0, m = state.sensor2===0;
+const banner = document.getElementById('alertBanner');
+banner.classList.toggle('ok', !(p||m));
+document.getElementById('alertTitle').textContent = (p||m) ? 'PPE INTEGRITY ALERT — INSPECTION REQUIRED' : 'ALL SYSTEMS NOMINAL';
+document.getElementById('alertDesc').textContent = (p||m) ? 'Protective boot integrity has been compromised. Inspect the boot before continuing work.' : 'Boot insulation integrity confirmed. No action needed.';
+document.getElementById('sevBadge').textContent = (p||m) ? 'HIGH' : 'NONE';
+document.getElementById('state-p').textContent = p ? 'DETECTED' : 'NOMINAL';
+document.getElementById('state-p').className = 'card-state ' + (p ? 'red' : 'dim');
+document.getElementById('sevtext-p').textContent = p ? 'HIGH' : '—';
+document.getElementById('status-p').textContent = p ? 'COMPROMISED' : 'OK';
+document.getElementById('detail-p').textContent = p ? 'Puncture event detected' : 'No event';
+document.getElementById('icon-p').className = 'card-icon-circle ' + (p ? 'red' : 'grey');
+document.getElementById('dot-p').style.background = p ? 'var(--red)' : 'var(--text-faint)';
+if (p) document.getElementById('time-p').textContent = new Date().toLocaleTimeString('en-GB',{hour12:false});
+document.getElementById('state-m').textContent = m ? 'DETECTED' : 'NOMINAL';
+document.getElementById('state-m').className = 'card-state ' + (m ? 'red' : 'dim');
+document.getElementById('sevtext-m').textContent = m ? 'MEDIUM' : '—';
+document.getElementById('status-m').textContent = m ? 'ABNORMAL' : 'OK';
+document.getElementById('icon-m').className = 'card-icon-circle ' + (m ? 'blue' : 'grey');
+document.getElementById('dot-m').style.background = m ? 'var(--amber)' : 'var(--text-faint)';
+if (m) document.getElementById('time-m').textContent = new Date().toLocaleTimeString('en-GB',{hour12:false});
+pushEvent('puncture', p);
+pushEvent('moisture', m);
+renderLists();
+renderChart();
+document.getElementById('raw-s1').textContent = state.sensor1;
+document.getElementById('raw-s2').textContent = state.sensor2;
+document.getElementById('rawJson').textContent = JSON.stringify({sensor1:state.sensor1, sensor2:state.sensor2}, null, 2);
+}
+function renderLists(){
+const iconFor = (type) => type==='puncture'
+? '<svg class="icon" viewBox="0 0 24 24" style="color:var(--red)"><line x1="12" y1="3" x2="12" y2="14"/><path d="M9 14h6l-3 7z"/></svg>'
+: '<svg class="icon" viewBox="0 0 24 24" style="color:var(--amber)"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg>';
+const label = (type) => type==='puncture' ? 'Puncture Detected' : 'Moisture Ingress Detected';
+const recent = state.events.slice(0,3);
+const recentEl = document.getElementById('recentAlertsList');
+recentEl.innerHTML = recent.length ? recent.map(e => `
+<div class="alert-item">${iconFor(e.type)}
+<div><div class="t">${label(e.type)}</div><div class="ts">${new Date(e.t).toLocaleTimeString('en-GB',{hour12:false})}</div></div>
+</div>`).join('') : '<div class="empty-note">No events yet this session</div>';
+const fullList = (filter) => state.events.filter(e => filter==='all' || e.type===filter).map(e => `
+<div class="alert-item">${iconFor(e.type)}
+<div><div class="t">${label(e.type)}</div><div class="ts">${new Date(e.t).toLocaleTimeString('en-GB',{hour12:false})}</div></div>
+</div>`).join('') || '<div class="empty-note">No matching events</div>';
+const activeFilter = document.querySelector('#page-alerts .chip.active')?.dataset.filter || 'all';
+document.getElementById('alertsFullList').innerHTML = fullList(activeFilter);
+document.getElementById('historyFullList').innerHTML = fullList('all');
+}
+document.querySelectorAll('#page-alerts .chip').forEach(chip => {
+chip.addEventListener('click', () => {
+document.querySelectorAll('#page-alerts .chip').forEach(c => c.classList.remove('active'));
+chip.classList.add('active');
+renderLists();
+});
+});
+document.querySelectorAll('.chip[data-win]').forEach(chip => {
+chip.addEventListener('click', () => {
+document.querySelectorAll('.chip[data-win]').forEach(c => c.classList.remove('active'));
+chip.classList.add('active');
+state.chartWindow = parseInt(chip.dataset.win, 10);
+renderChart();
+});
+});
+function renderChart(){
+const samples = state.history.slice(-state.chartWindow);
+if (samples.length < 2) return;
+const w = 400, hi = 35, lo = 105;
+const step = w / (samples.length - 1);
+const toPts = (key) => samples.map((s,i) => `${(i*step).toFixed(1)},${s[key]===0 ? hi : lo}`).join(' ');
+document.getElementById('chartPuncture').setAttribute('points', toPts('s1'));
+document.getElementById('chartMoisture').setAttribute('points', toPts('s2'));
+}
+async function pollOnce(){
+if (!state.ip){ setLink('lost'); document.getElementById('connError').textContent = 'No IP address set — enter your ESP8266 IP in Settings.'; return; }
+try{
+const res = await fetch(`http://${state.ip}/data`, { cache:'no-store' });
+if (!res.ok) throw new Error('HTTP ' + res.status);
+const json = await res.json();
+if (typeof json.sensor1 === 'undefined' || typeof json.sensor2 === 'undefined') throw new Error('Response missing sensor1/sensor2');
+document.getElementById('connError').textContent = '';
+ingest(json.sensor1, json.sensor2);
+setLink('live');
+}catch(e){
+setLink('lost');
+document.getElementById('connError').textContent = 'Could not reach ' + state.ip + '/data — ' + e.message + '. Check the board is powered, on the same network, and CORS (Access-Control-Allow-Origin: *) is set on the ESP8266 response.';
+}
+}
+function ingest(s1, s2){
+state.sensor1 = s1; state.sensor2 = s2;
+state.lastPacketAt = Date.now();
+state.history.push({ t:Date.now(), s1, s2 });
+if (state.history.length > 2000) state.history.shift();
+document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString('en-GB',{hour12:false});
+render();
+}
+function startPolling(){
+if (state.pollTimer) clearInterval(state.pollTimer);
+if (state.mode !== 'live') return;
+setLink('syncing');
+pollOnce();
+state.pollTimer = setInterval(pollOnce, CONFIG.POLL_MS);
+}
+let demoStart = Date.now();
+function demoTick(){
+const t = (Date.now() - demoStart) / 1000;
+let s1 = 1, s2 = 1;
+if (t > 6 && t < 14) s1 = 0;
+if (t > 20 && t < 28) s2 = 0;
+ingest(s1, s2);
+setLink('demo');
+}
+function startDemo(){
+if (state.pollTimer) clearInterval(state.pollTimer);
+demoStart = Date.now();
+state.pollTimer = setInterval(demoTick, CONFIG.POLL_MS);
+demoTick();
+}
+document.getElementById('connectBtn').addEventListener('click', () => {
+state.ip = document.getElementById('ipInput').value.trim();
+state.mode = 'live';
+document.getElementById('btnLive').classList.add('active');
+document.getElementById('btnDemo').classList.remove('active');
+startPolling();
+});
+document.getElementById('btnLive').addEventListener('click', () => {
+state.mode = 'live';
+document.getElementById('btnLive').classList.add('active');
+document.getElementById('btnDemo').classList.remove('active');
+startPolling();
+});
+document.getElementById('btnDemo').addEventListener('click', () => {
+state.mode = 'demo';
+document.getElementById('btnDemo').classList.add('active');
+document.getElementById('btnLive').classList.remove('active');
+document.getElementById('connError').textContent = '';
+startDemo();
+});
+document.getElementById('refreshBtn').addEventListener('click', () => {
+if (state.mode === 'live') pollOnce();
+});
+setInterval(() => {
+const mins = Math.floor((Date.now()-state.sessionStart)/60000);
+document.getElementById('uptime').textContent = mins + 'm';
+if (state.mode==='live' && state.lastPacketAt && Date.now()-state.lastPacketAt > CONFIG.POLL_MS*3) setLink('lost');
+}, 1000);
+// Boot straight into LIVE mode against the default IP — no demo auto-play.
+startPolling();
+</script>
+</body>
+</html>
+
